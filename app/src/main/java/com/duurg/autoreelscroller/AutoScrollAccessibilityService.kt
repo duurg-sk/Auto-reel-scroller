@@ -19,15 +19,12 @@ class AutoScrollAccessibilityService : AccessibilityService() {
         const val ACTION_START = "com.duurg.autoreelscroller.START"
         const val ACTION_STOP = "com.duurg.autoreelscroller.STOP"
 
-        // Scrolling is deliberately limited to short-video apps so it cannot swipe
-        // through chats, settings, or other unrelated apps.
         private val SUPPORTED_PACKAGES = setOf(
             "com.google.android.youtube",
             "com.instagram.android",
             "com.zhiliaoapp.musically",
             "com.facebook.katana"
         )
-
         private val END_SCREEN_HINTS = listOf(
             "replay", "watch again", "video has ended", "video unavailable",
             "this video is no longer available", "you've reached the end"
@@ -56,7 +53,8 @@ class AutoScrollAccessibilityService : AccessibilityService() {
     private val scrollTask = object : Runnable {
         override fun run() {
             if (!running) return
-            if (activePackage in SUPPORTED_PACKAGES && !endScreenDetected) {
+            val currentPackage = activePackage
+            if (currentPackage != null && currentPackage in SUPPORTED_PACKAGES && !endScreenDetected) {
                 performSwipe()
             }
             handler.postDelayed(this, intervalMs)
@@ -83,11 +81,10 @@ class AutoScrollAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val packageName = event?.packageName?.toString()
         activePackage = packageName
-        if (packageName !in SUPPORTED_PACKAGES) {
+        if (packageName == null || packageName !in SUPPORTED_PACKAGES) {
             endScreenDetected = false
             return
         }
-
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
             event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
             endScreenDetected = containsEndScreenHint(rootInActiveWindow, 0)
