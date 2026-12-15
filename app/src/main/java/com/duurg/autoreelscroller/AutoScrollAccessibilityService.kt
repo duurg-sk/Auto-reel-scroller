@@ -79,14 +79,15 @@ class AutoScrollAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        val packageName = event?.packageName?.toString()
+        val currentEvent = event ?: return
+        val packageName = currentEvent.packageName?.toString()
         activePackage = packageName
         if (packageName == null || packageName !in SUPPORTED_PACKAGES) {
             endScreenDetected = false
             return
         }
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
-            event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+        if (currentEvent.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            currentEvent.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
             endScreenDetected = containsEndScreenHint(rootInActiveWindow, 0)
         }
     }
