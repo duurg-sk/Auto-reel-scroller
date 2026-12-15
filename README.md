@@ -1,23 +1,28 @@
 # Auto Reel Scroller
 
-An Android accessibility-based auto-scrolling utility for short-form video feeds.
+A small Android utility that automatically swipes through supported short-video feeds using Android's AccessibilityService.
 
-## Current MVP (v1.0)
-- Adjustable timed swipe interval (5–60 seconds).
-- Start/stop controls.
-- Uses Android AccessibilityService gesture dispatch.
-- Works as a general screen swipe while enabled; open a Shorts/Reels feed before starting.
+## Features
+- Adjustable swipe interval from 5 to 60 seconds.
+- Start and stop controls.
+- Swipes are restricted to YouTube, Instagram, TikTok and Facebook while one of those apps is in the foreground.
+- Best-effort end-screen pause when accessible text contains cues such as “Replay” or “Watch again”.
+- No account login, analytics, network permission or data collection.
 
 ## Important limitations
-- This version is timer-based. YouTube and Instagram do not consistently expose playback position or an end-of-video event to third-party accessibility services.
-- It does **not** yet detect video completion. Reliable detection may require user-approved screen capture and on-device visual analysis, which is a future feature.
-- While running, a swipe can affect whichever app is currently visible. Stop it before using other apps.
-- Android requires the user to manually enable the accessibility service in Settings. The app cannot enable it silently.
+- Video apps do not provide a universal, reliable end-of-video signal to third-party accessibility services.
+- End-screen detection depends on text exposed by each app's accessibility tree. It can miss an end screen or pause on a matching word in ordinary content.
+- The app uses timed swipes; it does not inspect video frames or playback position.
+- Android requires the user to enable the accessibility service manually in Settings. This app cannot enable it silently.
+- The user should stop scrolling before using unrelated apps. The service ignores apps outside its supported package list.
 
-## Build
-Open this project in Android Studio (Giraffe or newer) and let Gradle sync. Then build **app > assembleDebug**.
+## Build locally
+Open the project in Android Studio and sync Gradle, then run the assembleDebug task.
 
-Requirements: JDK 17 and Android SDK 35.
+Requirements: JDK 17, Android SDK 35, Gradle 8.9.
 
-## Permissions and privacy
-No internet permission, analytics, account login, or data collection is included. Accessibility is used only to dispatch the requested swipe gestures.
+## GitHub Actions
+Every push to main builds a debug APK and uploads it as the auto-reel-scroller-debug workflow artifact. Open the repository's Actions tab, select the latest successful run, and download the artifact.
+
+## Privacy
+The app has no internet permission and does not send data anywhere. Accessibility access is used to identify the foreground supported app, inspect visible accessibility text for a small set of end-screen cues, and dispatch the swipe gesture.
