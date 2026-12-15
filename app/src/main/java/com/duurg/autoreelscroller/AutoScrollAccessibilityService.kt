@@ -11,22 +11,41 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import java.util.Locale
 
 class AutoScrollAccessibilityService : AccessibilityService() {
     companion object {
         const val ACTION_START = "com.duurg.autoreelscroller.START"
         const val ACTION_STOP = "com.duurg.autoreelscroller.STOP"
+
+        // Scrolling is deliberately limited to short-video apps so it cannot swipe
+        // through chats, settings, or other unrelated apps.
+        private val SUPPORTED_PACKAGES = setOf(
+            "com.google.android.youtube",
+            "com.instagram.android",
+            "com.zhiliaoapp.musically",
+            "com.facebook.katana"
+        )
+
+        private val END_SCREEN_HINTS = listOf(
+            "replay", "watch again", "video has ended", "video unavailable",
+            "this video is no longer available", "you've reached the end"
+        )
     }
 
     private val handler = Handler(Looper.getMainLooper())
     private var running = false
+    private var receiverRegistered = false
     private var intervalMs = 20_000L
+    private var activePackage: String? = null
+    private var endScreenDetected = false
 
     private val controlReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 ACTION_START -> {
-                    intervalMs = (intent.getIntExtra("interval_seconds", 20).coerceIn(5, 60) * 1000L)
+                    intervalMs = intent.getIntExtra("interval_seconds", 20).coerceIn(5, 60) * 1000L
                     startScrolling()
                 }
                 ACTION_STOP -> stopScrolling()
@@ -37,29 +56,60 @@ class AutoScrollAccessibilityService : AccessibilityService() {
     private val scrollTask = object : Runnable {
         override fun run() {
             if (!running) return
-            performSwipe()
+            if (activePackage in SUPPORTED_PACKAGES && !endScreenDetected) {
+                performSwipe()
+            }
             handler.postDelayed(this, intervalMs)
         }
     }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        val filter = IntentFilter().apply {
-            addAction(ACTION_START)
-            addAction(ACTION_STOP)
+        if (!receiverRegistered) {
+            val filter = IntentFilter().apply {
+                addAction(ACTION_START)
+                addAction(ACTION_STOP)
+            }
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(controlReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                registerReceiver(controlReceiver, filter)
+            }
+            receiverRegistered = true
         }
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(controlReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        else @Suppress("DEPRECATION") registerReceiver(controlReceiver, filter)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // Playback completion is not exposed consistently by third-party video apps.
+        val packageName = event?.packageName?.toString()
+        activePackage = packageName
+        if (packageName !in SUPPORTED_PACKAGES) {
+            endScreenDetected = false
+            return
+        }
+
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+            endScreenDetected = containsEndScreenHint(rootInActiveWindow, 0)
+        }
+    }
+
+    private fun containsEndScreenHint(node: AccessibilityNodeInfo?, depth: Int): Boolean {
+        if (node == null || depth > 12) return false
+        val text = listOfNotNull(node.text?.toString(), node.contentDescription?.toString())
+            .joinToString(" ").lowercase(Locale.ROOT)
+        if (END_SCREEN_HINTS.any { text.contains(it) }) return true
+        for (i in 0 until node.childCount) {
+            if (containsEndScreenHint(node.getChild(i), depth + 1)) return true
+        }
+        return false
     }
 
     override fun onInterrupt() = stopScrolling()
 
     private fun startScrolling() {
         running = true
+        endScreenDetected = false
         handler.removeCallbacks(scrollTask)
         handler.postDelayed(scrollTask, intervalMs)
     }
@@ -72,11 +122,9 @@ class AutoScrollAccessibilityService : AccessibilityService() {
     private fun performSwipe() {
         val metrics = resources.displayMetrics
         val x = metrics.widthPixels * 0.5f
-        val startY = metrics.heightPixels * 0.78f
-        val endY = metrics.heightPixels * 0.25f
         val path = Path().apply {
-            moveTo(x, startY)
-            lineTo(x, endY)
+            moveTo(x, metrics.heightPixels * 0.78f)
+            lineTo(x, metrics.heightPixels * 0.25f)
         }
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, 350))
@@ -86,7 +134,13 @@ class AutoScrollAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         stopScrolling()
-        try { unregisterReceiver(controlReceiver) } catch (_: IllegalArgumentException) {}
+        if (receiverRegistered) {
+            try {
+                unregisterReceiver(controlReceiver)
+            } catch (_: IllegalArgumentException) {
+            }
+            receiverRegistered = false
+        }
         super.onDestroy()
     }
 }
