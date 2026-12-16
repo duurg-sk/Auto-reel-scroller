@@ -1,8 +1,11 @@
 package com.duurg.autoreelscroller
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.graphics.Typeface
+import android.media.projection.MediaProjectionManager
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Button
@@ -11,6 +14,7 @@ import android.widget.SeekBar
 import android.widget.TextView
 
 class MainActivity : Activity() {
+    companion object { private const val REQUEST_SCREEN_CAPTURE = 7001 }
     private var intervalSeconds = 20
     private lateinit var intervalLabel: TextView
     private lateinit var stateLabel: TextView
@@ -32,15 +36,11 @@ class MainActivity : Activity() {
             }
 
         root.addView(text("AUTO REEL SCROLLER", 25f, 0xFFFFFFFF.toInt(), true))
-        root.addView(text("Timed auto-swipe for short-video feeds", 15f, 0xFFB8C7D9.toInt()))
-        root.addView(text("Scroll interval", 17f, 0xFFFFFFFF.toInt(), true))
+        root.addView(text("Hybrid end-screen detection with on-device OCR", 15f, 0xFFB8C7D9.toInt()))
+        root.addView(text("Fallback swipe interval", 17f, 0xFFFFFFFF.toInt(), true))
         intervalLabel = text("$intervalSeconds seconds", 22f, 0xFF63D6B0.toInt(), true)
         root.addView(intervalLabel)
-
-        val seek = SeekBar(this).apply {
-            max = 55
-            progress = 15
-        }
+        val seek = SeekBar(this).apply { max = 55; progress = 15 }
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
                 intervalSeconds = progress + 5
@@ -50,43 +50,64 @@ class MainActivity : Activity() {
             override fun onStopTrackingTouch(bar: SeekBar?) {}
         })
         root.addView(seek)
-
         stateLabel = text("Status: stopped", 16f, 0xFFFFFFFF.toInt())
         root.addView(stateLabel)
-        val enable = Button(this).apply { text = "Enable Accessibility Service" }
-        enable.setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-        root.addView(enable)
 
-        val start = Button(this).apply { text = "START AUTO SCROLL" }
-        start.setOnClickListener {
-            sendControl(AutoScrollAccessibilityService.ACTION_START)
-            stateLabel.text = "Status: running · every $intervalSeconds seconds"
-        }
-        root.addView(start)
-
-        val stop = Button(this).apply { text = "STOP" }
-        stop.setOnClickListener {
-            sendControl(AutoScrollAccessibilityService.ACTION_STOP)
-            stateLabel.text = "Status: stopped"
-        }
-        root.addView(stop)
-
+        root.addView(Button(this).apply {
+            text = "Enable Accessibility Service"
+            setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+        })
+        root.addView(Button(this).apply {
+            text = "START HYBRID AUTO SCROLL"
+            setOnClickListener {
+                sendControl(AutoScrollAccessibilityService.ACTION_START)
+                stateLabel.text = "Status: requesting screen detection permission…"
+                val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                startActivityForResult(manager.createScreenCaptureIntent(), REQUEST_SCREEN_CAPTURE)
+            }
+        })
+        root.addView(Button(this).apply {
+            text = "STOP"
+            setOnClickListener {
+                sendControl(AutoScrollAccessibilityService.ACTION_STOP)
+                stopScreenDetection()
+                stateLabel.text = "Status: stopped"
+            }
+        })
         root.addView(text(
-            "How to use\n1. Enable this app in Android Accessibility settings.\n2. Open YouTube, Instagram, TikTok or Facebook Reels.\n3. Return here, choose an interval and tap START.\n4. Switch back to the video feed. Return here and tap STOP when finished.",
+            "How it works\n• Accessibility checks visible UI text for end-screen labels.\n• Optional screen capture runs local OCR on sampled frames to find “Replay” or “Watch again”.\n• A timer is the fallback when no end cue is exposed.\n• Detection pauses scrolling when a cue is found.",
             14f, 0xFFB8C7D9.toInt()
         ))
         root.addView(text(
-            "Safety: Automatic swipes are restricted to YouTube, Instagram, TikTok and Facebook. If a readable end-screen label such as “Replay” or “Watch again” appears, scrolling pauses. Apps do not expose a universal video-finished signal, so this detection is best-effort and may not work on every video or app version.",
+            "Screen capture requires your approval each time and shows an Android foreground notification. Frames are processed on-device and never uploaded. OCR can still miss end screens or match ordinary text; there is no guaranteed end-of-video signal in YouTube Shorts or other feeds.",
             13f, 0xFFFFD18A.toInt()
         ))
         setContentView(root)
     }
 
+    @Deprecated("Deprecated in Android API")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_SCREEN_CAPTURE) return
+        if (resultCode == RESULT_OK && data != null) {
+            val service = Intent(this, ScreenDetectionService::class.java).apply {
+                action = ScreenDetectionService.ACTION_START
+                putExtra(ScreenDetectionService.EXTRA_RESULT_CODE, resultCode)
+                putExtra(ScreenDetectionService.EXTRA_RESULT_DATA, data)
+            }
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(service) else startService(service)
+            stateLabel.text = "Status: running · visual detection active"
+        } else {
+            stateLabel.text = "Status: timer + accessibility only (screen capture declined)"
+        }
+    }
+
     private fun sendControl(action: String) {
-        sendBroadcast(
-            Intent(action)
-                .setPackage(packageName)
-                .putExtra("interval_seconds", intervalSeconds)
-        )
+        sendBroadcast(Intent(action).setPackage(packageName)
+            .putExtra("interval_seconds", intervalSeconds))
+    }
+
+    private fun stopScreenDetection() {
+        startService(Intent(this, ScreenDetectionService::class.java).setAction(ScreenDetectionService.ACTION_STOP))
     }
 }
