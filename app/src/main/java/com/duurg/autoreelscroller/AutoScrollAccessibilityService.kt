@@ -18,15 +18,12 @@ class AutoScrollAccessibilityService : AccessibilityService() {
     companion object {
         const val ACTION_START = "com.duurg.autoreelscroller.START"
         const val ACTION_STOP = "com.duurg.autoreelscroller.STOP"
-
         private val SUPPORTED_PACKAGES = setOf(
-            "com.google.android.youtube",
-            "com.instagram.android",
-            "com.zhiliaoapp.musically",
-            "com.facebook.katana"
+            "com.google.android.youtube", "com.instagram.android",
+            "com.zhiliaoapp.musically", "com.facebook.katana"
         )
         private val END_SCREEN_HINTS = listOf(
-            "replay", "watch again", "video has ended", "video unavailable",
+            "replay", "watch again", "video has ended",
             "this video is no longer available", "you've reached the end"
         )
     }
@@ -46,6 +43,13 @@ class AutoScrollAccessibilityService : AccessibilityService() {
                     startScrolling()
                 }
                 ACTION_STOP -> stopScrolling()
+                ScreenDetectionService.ACTION_END_DETECTED -> {
+                    endScreenDetected = true
+                    handler.removeCallbacks(scrollTask)
+                    running = false
+                    sendBroadcast(Intent("com.duurg.autoreelscroller.STATUS").setPackage(packageName)
+                        .putExtra("message", "End screen detected — auto-scroll paused"))
+                }
             }
         }
     }
@@ -53,10 +57,7 @@ class AutoScrollAccessibilityService : AccessibilityService() {
     private val scrollTask = object : Runnable {
         override fun run() {
             if (!running) return
-            val currentPackage = activePackage
-            if (currentPackage != null && currentPackage in SUPPORTED_PACKAGES && !endScreenDetected) {
-                performSwipe()
-            }
+            if (activePackage in SUPPORTED_PACKAGES && !endScreenDetected) performSwipe()
             handler.postDelayed(this, intervalMs)
         }
     }
@@ -67,10 +68,10 @@ class AutoScrollAccessibilityService : AccessibilityService() {
             val filter = IntentFilter().apply {
                 addAction(ACTION_START)
                 addAction(ACTION_STOP)
+                addAction(ScreenDetectionService.ACTION_END_DETECTED)
             }
-            if (Build.VERSION.SDK_INT >= 33) {
-                registerReceiver(controlReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-            } else {
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(controlReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            else {
                 @Suppress("DEPRECATION")
                 registerReceiver(controlReceiver, filter)
             }
@@ -80,15 +81,18 @@ class AutoScrollAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val currentEvent = event ?: return
-        val packageName = currentEvent.packageName?.toString()
-        activePackage = packageName
-        if (packageName == null || packageName !in SUPPORTED_PACKAGES) {
+        activePackage = currentEvent.packageName?.toString()
+        if (activePackage !in SUPPORTED_PACKAGES) {
             endScreenDetected = false
             return
         }
         if (currentEvent.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
             currentEvent.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
-            endScreenDetected = containsEndScreenHint(rootInActiveWindow, 0)
+            if (containsEndScreenHint(rootInActiveWindow, 0)) {
+                endScreenDetected = true
+                running = false
+                handler.removeCallbacks(scrollTask)
+            }
         }
     }
 
@@ -133,10 +137,7 @@ class AutoScrollAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         stopScrolling()
         if (receiverRegistered) {
-            try {
-                unregisterReceiver(controlReceiver)
-            } catch (_: IllegalArgumentException) {
-            }
+            try { unregisterReceiver(controlReceiver) } catch (_: IllegalArgumentException) {}
             receiverRegistered = false
         }
         super.onDestroy()
