@@ -178,7 +178,7 @@ class ScreenDetectionService : Service() {
             @Suppress("DEPRECATION")
             stopForeground(true)
         }
-        if (::recognizer.isInitialized) recognizer.close()
+        recognizer.close()
     }
 
     override fun onDestroy() {
