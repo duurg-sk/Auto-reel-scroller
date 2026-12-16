@@ -1,28 +1,35 @@
 # Auto Reel Scroller
 
-A small Android utility that automatically swipes through supported short-video feeds using Android's AccessibilityService.
+An Android utility for hands-free scrolling in supported short-video feeds.
 
-## Features
-- Adjustable swipe interval from 5 to 60 seconds.
-- Start and stop controls.
-- Swipes are restricted to YouTube, Instagram, TikTok and Facebook while one of those apps is in the foreground.
-- Best-effort end-screen pause when accessible text contains cues such as “Replay” or “Watch again”.
-- No account login, analytics, network permission or data collection.
+## Detection and scrolling
+- Adjustable fallback swipe interval (5–60 seconds).
+- Accessibility checks the visible UI tree for explicit end-screen cues.
+- Optional Android screen capture runs on-device ML Kit text recognition over sampled frames and looks for labels such as “Replay” and “Watch again”.
+- A detected end-screen cue pauses auto-scrolling.
+- Swipe gestures are restricted to YouTube, Instagram, TikTok and Facebook.
+
+## Setup
+1. Install the debug APK.
+2. Enable **Auto Reel Scroller** under Android Settings → Accessibility.
+3. Open the app and tap **START HYBRID AUTO SCROLL**.
+4. Approve Android's screen-capture prompt if you want visual OCR detection.
+5. Switch to a supported short-video feed. Tap STOP in the app to end the session.
+
+Screen capture is optional. If declined, the app uses accessibility text detection and the timed fallback only.
 
 ## Important limitations
-- Video apps do not provide a universal, reliable end-of-video signal to third-party accessibility services.
-- End-screen detection depends on text exposed by each app's accessibility tree. It can miss an end screen or pause on a matching word in ordinary content.
-- The app uses timed swipes; it does not inspect video frames or playback position.
-- Android requires the user to enable the accessibility service manually in Settings. This app cannot enable it silently.
-- The user should stop scrolling before using unrelated apps. The service ignores apps outside its supported package list.
+- YouTube and other short-video apps do not expose a universal playback-finished event to third-party apps.
+- OCR and accessibility can miss end screens, or match words that appear in ordinary video content. Detection is best-effort, not guaranteed.
+- The timer is a fallback, not proof that a video has ended.
+- The user must approve screen capture each session. Android displays an ongoing foreground-service notification while capture is active.
+- Screen frames are processed locally using on-device ML Kit. The app has no internet permission and does not upload screenshots or OCR text.
+- Battery use is higher while screen capture/OCR is active than when using accessibility + timer alone.
 
-## Build locally
-Open the project in Android Studio and sync Gradle, then run the assembleDebug task.
+## Build
+Open in Android Studio with JDK 17 and Android SDK 35, or run:
+```bash
+gradle assembleDebug
+```
 
-Requirements: JDK 17, Android SDK 35, Gradle 8.9.
-
-## GitHub Actions
-Every push to main builds a debug APK and uploads it as the auto-reel-scroller-debug workflow artifact. Open the repository's Actions tab, select the latest successful run, and download the artifact.
-
-## Privacy
-The app has no internet permission and does not send data anywhere. Accessibility access is used to identify the foreground supported app, inspect visible accessibility text for a small set of end-screen cues, and dispatch the swipe gesture.
+GitHub Actions builds a debug APK on pushes to `main`. Download the `auto-reel-scroller-debug` artifact from the latest successful run in the Actions tab.
